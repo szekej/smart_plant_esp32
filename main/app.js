@@ -24,32 +24,6 @@ async function syncTime() {
     }
 }
 
-// ==========================================
-// 1. Aktualizacja aktualnej wilgotności
-// ==========================================
-
-async function updateMoisture() {
-    try {
-        const response = await fetch('/api/moisture');
-
-        if (!response.ok) {
-            throw new Error('HTTP ' + response.status);
-        }
-
-        const data = await response.json();
-
-        document.getElementById('moisture').textContent =
-            data.moisture + '%';
-
-        document.getElementById('status').textContent =
-            'Ostatni odczyt: ' + new Date().toLocaleTimeString();
-
-    } catch (error) {
-        document.getElementById('status').textContent =
-            'Błąd pobierania danych';
-    }
-}
-
 
 // ==========================================
 // 2. Pobieranie historii wilgotności
@@ -57,7 +31,9 @@ async function updateMoisture() {
 
 async function updateHistory() {
     try {
-        const response = await fetch('/api/history');
+        const response = await fetch('/api/history', {
+            cache: 'no-store'
+        });
 
         if (!response.ok) {
             throw new Error('HTTP ' + response.status);
@@ -445,13 +421,11 @@ async function saveWateringConfig() {
     }
 }
 
-// ==========================================
-// 6. Status automatycznego podlewania
-// ==========================================
-
 async function updateWateringStatus() {
     try {
-        const response = await fetch('/api/watering/status');
+        const response = await fetch('/api/watering/status', {
+            cache: 'no-store'
+        });
 
         if (!response.ok) {
             throw new Error('HTTP ' + response.status);
@@ -462,59 +436,93 @@ async function updateWateringStatus() {
         const stateElement =
             document.getElementById('wateringRuntimeState');
 
-        const timerElement =
+        const remainingElement =
             document.getElementById('wateringRemaining');
 
-        if (!stateElement || !timerElement) {
-            return;
-        }
-
-        // Automatyka wyłączona
-        if (!data.enabled) {
-            stateElement.textContent = 'Automatyka wyłączona';
-            timerElement.textContent = '';
-            return;
-        }
-
-        // Tłumaczenie stanów na komunikaty dla użytkownika
         const states = {
-            IDLE: 'Oczekiwanie na wyschnięcie gleby',
+            IDLE: 'Oczekiwanie na podlewanie',
             WATERING: 'Podlewanie',
-            SOAKING: 'Wchłanianie wody',
-            COOLDOWN: 'Przerwa między cyklami'
+            SOAKING: 'Przerwa na wchłonięcie wody',
+            COOLDOWN: 'Czas oczekiwania przed kolejnym cyklem',
+            UNKNOWN: 'Nieznany stan'
         };
 
         stateElement.textContent =
-            states[data.state] || 'Nieznany stan';
+            states[data.state] || states.UNKNOWN;
 
-        // DRY RUN – symulacja, bez automatycznego uruchamiania pompy
-        if (data.dry_run) {
-            stateElement.textContent += ' (DRY RUN)';
+        if (!data.enabled) {
+            stateElement.textContent = 'Automatyka wyłączona';
         }
 
-        // Formatowanie czasu MM:SS
-        const remaining = Math.max(0, data.remaining_seconds || 0);
-
-        if (remaining > 0) {
-            const minutes = Math.floor(remaining / 60);
-            const seconds = remaining % 60;
-
-            timerElement.textContent =
-                'Pozostały czas: ' +
-                String(minutes).padStart(2, '0') + ':' +
-                String(seconds).padStart(2, '0');
+        if (data.remaining_seconds > 0) {
+            remainingElement.textContent =
+                'Pozostały czas: ' + data.remaining_seconds + ' s';
         } else {
-            timerElement.textContent = '';
+            remainingElement.textContent = '';
+        }
+
+        if (data.dry_run && data.enabled) {
+            remainingElement.textContent +=
+                ' · DRY RUN – pompa nie zostanie uruchomiona';
         }
 
     } catch (error) {
-        const stateElement =
-            document.getElementById('wateringRuntimeState');
+        console.error('Błąd pobierania statusu podlewania:', error);
+    }
+}
 
-        if (stateElement) {
-            stateElement.textContent =
-                'Nie udało się pobrać statusu automatyki';
+// ==========================================
+// 6. Status automatycznego podlewania
+// ==========================================
+
+async function updateMoisture() {
+    try {
+        const response = await fetch('/api/moisture', {
+            cache: 'no-store'
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+
+        const data = await response.json();
+        const moisture = data.moisture;
+
+        const moistureElement = document.getElementById('moisture');
+        const statusElement = document.getElementById('status');
+
+        const startThreshold =
+            Number(document.getElementById('startThreshold').value);
+        const stopThreshold =
+            Number(document.getElementById('stopThreshold').value);
+
+        moistureElement.textContent = moisture + '%';
+
+        moistureElement.classList.remove(
+            'moisture-dry',
+            'moisture-optimal',
+            'moisture-wet'
+        );
+
+        let condition;
+
+        if (moisture < startThreshold) {
+            condition = 'Gleba sucha';
+            moistureElement.classList.add('moisture-dry');
+        } else if (moisture >= stopThreshold) {
+            condition = 'Gleba mokra';
+            moistureElement.classList.add('moisture-wet');
+        } else {
+            condition = 'Optymalna wilgotność';
+            moistureElement.classList.add('moisture-optimal');
         }
+
+        statusElement.textContent =
+            condition + ' · Ostatni odczyt: ' +
+            new Date().toLocaleTimeString();
+
+    } catch (error) {
+        console.error('Błąd pobierania wilgotności:', error);
+
+        document.getElementById('status').textContent =
+            'Błąd pobierania danych';
     }
 }
 

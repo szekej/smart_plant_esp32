@@ -257,3 +257,17 @@ footer {
     font-size: 13px;
     font-variant-numeric: tabular-nums;
 }
+
+/* Dynamiczny status wilgotności gleby */
+
+.moisture-value.moisture-dry {
+    color: #d97706;
+}
+
+.moisture-value.moisture-optimal {
+    color: #26834a;
+}
+
+.moisture-value.moisture-wet {
+    color: #2563a6;
+}
