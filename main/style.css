@@ -1,0 +1,259 @@
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 24px;
+    font-family: Arial, sans-serif;
+    background: #f1f5f2;
+    color: #203328;
+}
+
+.dashboard {
+    width: 100%;
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+}
+
+.header h1 {
+    margin: 0 0 6px;
+    font-size: 28px;
+}
+
+.header p,
+.muted {
+    color: #718078;
+    font-size: 13px;
+}
+
+.header p {
+    margin: 0;
+}
+
+.connection {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #269b62;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.card {
+    background: white;
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 3px 12px rgba(30, 60, 40, 0.05);
+}
+
+.card-heading,
+.section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.card-heading {
+    color: #617168;
+    font-size: 14px;
+}
+
+.card-icon {
+    font-size: 22px;
+}
+
+.moisture-value {
+    margin: 18px 0 8px;
+    color: #26834a;
+    font-size: 48px;
+    font-weight: bold;
+}
+
+.pump-value {
+    margin: 18px 0 8px;
+    color: #617168;
+    font-size: 40px;
+    font-weight: bold;
+}
+
+.stat-card .muted {
+    margin-bottom: 0;
+}
+
+.chart-card,
+.control-card {
+    margin-bottom: 16px;
+}
+
+.section-heading {
+    margin-bottom: 18px;
+}
+
+.section-heading h2 {
+    margin: 0 0 6px;
+    font-size: 18px;
+}
+
+.section-heading p {
+    margin: 0;
+}
+
+.live-label {
+    padding: 6px 10px;
+    border-radius: 20px;
+    background: #e6f5eb;
+    color: #26834a;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.chart-container {
+    position: relative;
+    width: 100%;
+    height: 250px;
+}
+
+#historyChart {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.chart-info {
+    margin-bottom: 0;
+}
+
+.button-group {
+    display: flex;
+    gap: 12px;
+}
+
+.btn {
+    flex: 1;
+    padding: 14px 18px;
+    border: none;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.btn:hover {
+    opacity: 0.85;
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.btn-start {
+    background: #26834a;
+    color: white;
+}
+
+.btn-stop {
+    background: #fbe9e7;
+    color: #b33d32;
+}
+
+footer {
+    padding: 12px;
+    color: #8a9990;
+    font-size: 12px;
+    text-align: center;
+}
+
+@media (max-width: 600px) {
+    body {
+        padding: 16px;
+    }
+
+    .header h1 {
+        font-size: 24px;
+    }
+
+    .stats-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .card {
+        padding: 20px;
+    }
+
+    .moisture-value {
+        font-size: 42px;
+    }
+
+    .chart-container {
+        height: 210px;
+    }
+
+    .button-group {
+        flex-direction: column;
+    }
+
+    .btn {
+        width: 100%;
+        min-height: 48px;
+    }
+}
+/* ==========================================
+   Status automatycznego podlewania
+   ========================================== */
+
+.watering-runtime {
+    margin: 18px 0;
+    padding: 16px;
+    background: #f1f7f3;
+    border: 1px solid #dcebe0;
+    border-radius: 12px;
+}
+
+.runtime-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    color: #617168;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.runtime-state {
+    margin: 0;
+    color: #26834a;
+    font-size: 17px;
+    font-weight: bold;
+}
+
+.runtime-timer {
+    margin: 8px 0 0;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}

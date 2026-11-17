@@ -1,0 +1,465 @@
+
+let pumpTimeout = null;
+let historyData = [];
+
+async function syncTime() {
+    try {
+        const timestamp = Math.floor(Date.now() / 1000);
+
+        const response = await fetch('/api/time/sync', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: 'timestamp=' + timestamp
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        console.log('Czas ESP32 zsynchronizowany:', new Date(timestamp * 1000).toLocaleString());
+    } catch (error) {
+        console.error('Nie udało się zsynchronizować czasu ESP32:', error);
+    }
+}
+
+// ==========================================
+// 1. Aktualizacja aktualnej wilgotności
+// ==========================================
+
+async function updateMoisture() {
+    try {
+        const response = await fetch('/api/moisture');
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const data = await response.json();
+
+        document.getElementById('moisture').textContent =
+            data.moisture + '%';
+
+        document.getElementById('status').textContent =
+            'Ostatni odczyt: ' + new Date().toLocaleTimeString();
+
+    } catch (error) {
+        document.getElementById('status').textContent =
+            'Błąd pobierania danych';
+    }
+}
+
+
+// ==========================================
+// 2. Pobieranie historii wilgotności
+// ==========================================
+
+async function updateHistory() {
+    try {
+        const response = await fetch('/api/history');
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const data = await response.json();
+
+        historyData = data.history || [];
+
+        document.getElementById('historyStatus').textContent =
+            'Zapisano pomiarów: ' + historyData.length + '/60';
+
+        drawChart();
+
+    } catch (error) {
+        document.getElementById('historyStatus').textContent =
+            'Nie udało się pobrać historii';
+    }
+}
+
+
+// ==========================================
+// 3. Rysowanie wykresu Canvas
+// ==========================================
+
+function drawChart() {
+    const canvas = document.getElementById('historyChart');
+
+    if (!canvas) {
+        return;
+    }
+
+    const ctx = canvas.getContext('2d');
+
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const pixelRatio = window.devicePixelRatio || 1;
+
+    canvas.width = width * pixelRatio;
+    canvas.height = height * pixelRatio;
+
+    ctx.scale(pixelRatio, pixelRatio);
+
+    // Marginesy wykresu
+    const left = 38;
+    const right = 12;
+    const top = 12;
+    const bottom = 28;
+
+    const chartWidth = width - left - right;
+    const chartHeight = height - top - bottom;
+
+    ctx.clearRect(0, 0, width, height);
+
+    // Linie siatki i opisy osi Y
+    ctx.font = '11px Arial';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    for (let value = 0; value <= 100; value += 25) {
+        const y = top + chartHeight -
+            (value / 100) * chartHeight;
+
+        ctx.beginPath();
+        ctx.strokeStyle = '#e8eee9';
+        ctx.lineWidth = 1;
+
+        ctx.moveTo(left, y);
+        ctx.lineTo(width - right, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#718078';
+        ctx.fillText(value + '%', left - 8, y);
+    }
+
+    // Brak danych
+    if (historyData.length === 0) {
+        ctx.fillStyle = '#718078';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+            'Oczekiwanie na pomiary...',
+            width / 2,
+            height / 2
+        );
+        return;
+    }
+
+    // Obliczanie pozycji punktów
+    const points = historyData.map((item, index) => {
+        const x = historyData.length === 1
+            ? left + chartWidth / 2
+            : left + (index / (historyData.length - 1)) * chartWidth;
+
+        const moisture = Math.max(
+            0,
+            Math.min(100, item.moisture)
+        );
+
+        const y = top + chartHeight -
+            (moisture / 100) * chartHeight;
+
+        return { x, y, moisture };
+    });
+
+    // Linia wykresu
+    if (points.length > 1) {
+        ctx.beginPath();
+        ctx.strokeStyle = '#26834a';
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+
+        points.forEach((point, index) => {
+            if (index === 0) {
+                ctx.moveTo(point.x, point.y);
+            } else {
+                ctx.lineTo(point.x, point.y);
+            }
+        });
+
+        ctx.stroke();
+    }
+
+    // Punkty pomiarowe
+    points.forEach(point => {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#26834a';
+        ctx.fill();
+    });
+
+    // Opisy osi X – czas od pierwszego pomiaru
+    const firstTime = historyData[0].time;
+    const lastTime = historyData[historyData.length - 1].time;
+
+    ctx.fillStyle = '#718078';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+
+    ctx.fillText('0 s', left, height - bottom + 10);
+
+    if (historyData.length > 1) {
+        ctx.textAlign = 'right';
+
+        ctx.fillText(
+            (lastTime - firstTime) + ' s',
+            width - right,
+            height - bottom + 10
+        );
+    }
+}
+
+
+// ==========================================
+// 4. Sterowanie pompą
+// ==========================================
+
+async function startPump() {
+    try {
+        const response = await fetch('/api/pump/start', {
+            method: 'POST'
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        document.getElementById('pumpState').textContent = 'ON';
+
+        document.getElementById('pumpStatus').textContent =
+            'Pompa uruchomiona';
+
+        // Usunięcie poprzedniego timera
+        clearTimeout(pumpTimeout);
+
+        // Automatyczna aktualizacja po 3 sekundach
+        pumpTimeout = setTimeout(() => {
+            document.getElementById('pumpState').textContent = 'OFF';
+
+            document.getElementById('pumpStatus').textContent =
+                'Pompa nieaktywna';
+        }, 3000);
+
+    } catch (error) {
+        document.getElementById('pumpStatus').textContent =
+            'Nie udało się uruchomić pompy';
+    }
+}
+
+
+async function stopPump() {
+    try {
+        const response = await fetch('/api/pump/stop', {
+            method: 'POST'
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        clearTimeout(pumpTimeout);
+
+        document.getElementById('pumpState').textContent = 'OFF';
+
+        document.getElementById('pumpStatus').textContent =
+            'Pompa zatrzymana';
+
+    } catch (error) {
+        document.getElementById('pumpStatus').textContent =
+            'Nie udało się zatrzymać pompy';
+    }
+}
+
+
+// ==========================================
+// 5. Konfiguracja automatycznego podlewania
+// ==========================================
+
+async function loadWateringConfig() {
+    const status = document.getElementById('wateringStatus');
+
+    try {
+        const response = await fetch('/api/watering/config');
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const config = await response.json();
+
+        document.getElementById('wateringEnabled').checked =
+            config.enabled;
+
+        document.getElementById('startThreshold').value =
+            config.start_threshold;
+
+        document.getElementById('stopThreshold').value =
+            config.stop_threshold;
+
+        document.getElementById('wateringMode').textContent =
+            config.dry_run
+                ? 'Tryb: DRY RUN – pompa nie będzie uruchamiana automatycznie'
+                : 'Tryb: NORMAL';
+
+        status.textContent = 'Konfiguracja załadowana';
+
+    } catch (error) {
+        status.textContent = 'Nie udało się pobrać konfiguracji';
+    }
+}
+
+
+async function saveWateringConfig() {
+    const status = document.getElementById('wateringStatus');
+
+    const enabled =
+        document.getElementById('wateringEnabled').checked;
+
+    const startThreshold = Number(
+        document.getElementById('startThreshold').value
+    );
+
+    const stopThreshold = Number(
+        document.getElementById('stopThreshold').value
+    );
+
+    // Walidacja po stronie przeglądarki.
+    if (
+        !Number.isInteger(startThreshold) ||
+        !Number.isInteger(stopThreshold) ||
+        startThreshold < 0 ||
+        stopThreshold > 100 ||
+        startThreshold >= stopThreshold
+    ) {
+        status.textContent =
+            'Błędne progi. Wymagane: start < zakończenie (0–100%).';
+
+        return;
+    }
+
+    const params = new URLSearchParams();
+
+    params.append('enabled', enabled ? '1' : '0');
+    params.append('start_threshold', startThreshold);
+    params.append('stop_threshold', stopThreshold);
+
+    try {
+        const response = await fetch('/api/watering/config', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: params.toString()
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const config = await response.json();
+
+        status.textContent = config.enabled
+            ? 'Automatyka włączona – DRY RUN, pompa nie uruchomi się automatycznie'
+            : 'Automatyka wyłączona – konfiguracja zapisana';
+
+    } catch (error) {
+        status.textContent = 'Nie udało się zapisać konfiguracji';
+    }
+}
+
+// ==========================================
+// 6. Status automatycznego podlewania
+// ==========================================
+
+async function updateWateringStatus() {
+    try {
+        const response = await fetch('/api/watering/status');
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const data = await response.json();
+
+        const stateElement =
+            document.getElementById('wateringRuntimeState');
+
+        const timerElement =
+            document.getElementById('wateringRemaining');
+
+        if (!stateElement || !timerElement) {
+            return;
+        }
+
+        // Automatyka wyłączona
+        if (!data.enabled) {
+            stateElement.textContent = 'Automatyka wyłączona';
+            timerElement.textContent = '';
+            return;
+        }
+
+        // Tłumaczenie stanów na komunikaty dla użytkownika
+        const states = {
+            IDLE: 'Oczekiwanie na wyschnięcie gleby',
+            WATERING: 'Podlewanie',
+            SOAKING: 'Wchłanianie wody',
+            COOLDOWN: 'Przerwa między cyklami'
+        };
+
+        stateElement.textContent =
+            states[data.state] || 'Nieznany stan';
+
+        // DRY RUN – symulacja, bez automatycznego uruchamiania pompy
+        if (data.dry_run) {
+            stateElement.textContent += ' (DRY RUN)';
+        }
+
+        // Formatowanie czasu MM:SS
+        const remaining = Math.max(0, data.remaining_seconds || 0);
+
+        if (remaining > 0) {
+            const minutes = Math.floor(remaining / 60);
+            const seconds = remaining % 60;
+
+            timerElement.textContent =
+                'Pozostały czas: ' +
+                String(minutes).padStart(2, '0') + ':' +
+                String(seconds).padStart(2, '0');
+        } else {
+            timerElement.textContent = '';
+        }
+
+    } catch (error) {
+        const stateElement =
+            document.getElementById('wateringRuntimeState');
+
+        if (stateElement) {
+            stateElement.textContent =
+                'Nie udało się pobrać statusu automatyki';
+        }
+    }
+}
+
+// ==========================================
+// 7. Uruchomienie dashboardu
+// ==========================================
+
+// Synchronizacja zegara ESP32 z czasem przeglądarki
+syncTime();
+
+// Aktualizacja dashboardu
+updateMoisture();
+updateHistory();
+loadWateringConfig();
+updateWateringStatus();
+
+setInterval(updateMoisture, 2000);
+setInterval(updateHistory, 2000);
+setInterval(updateWateringStatus, 2000);
+
+// Ponowna synchronizacja co godzinę
+setInterval(syncTime, 3600000);
+
+// Przerysowanie wykresu po zmianie rozmiaru okna
+window.addEventListener('resize', drawChart);
