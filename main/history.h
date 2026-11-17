@@ -8,6 +8,7 @@
 #define HISTORY_CAPACITY 60
 
 esp_err_t history_init(void);
+esp_err_t history_clear(void);
 
 void history_add(int percentage);
 

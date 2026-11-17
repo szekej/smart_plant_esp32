@@ -65,7 +65,12 @@ async function updateHistory() {
 
         const data = await response.json();
 
-        historyData = data.history || [];
+        historyData = Array.isArray(data.history)
+            ? data.history.filter(item =>
+                Number.isFinite(item.time) &&
+                Number.isFinite(item.moisture)
+            )
+            : [];
 
         document.getElementById('historyStatus').textContent =
             'Zapisano pomiarów: ' + historyData.length + '/60';
@@ -78,10 +83,69 @@ async function updateHistory() {
     }
 }
 
+// ==========================================
+// 2.1. Czyszczenie historii pomiarów
+// ==========================================
 
+async function clearHistory() {
+    const confirmed = window.confirm(
+        'Czy na pewno chcesz usunąć wszystkie zapisane pomiary wilgotności?\n\nTej operacji nie można cofnąć.'
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    const status = document.getElementById('historyStatus');
+
+    try {
+        status.textContent = 'Usuwanie historii...';
+
+        const response = await fetch('/api/history/clear', {
+            method: 'POST'
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const result = await response.json();
+
+        if (result.status !== 'cleared') {
+            throw new Error('Nieprawidłowa odpowiedź serwera');
+        }
+
+        // Czyszczenie lokalnej historii w przeglądarce
+        historyData = [];
+
+        // Natychmiastowe odświeżenie wykresu
+        drawChart();
+
+        status.textContent = 'Zapisano pomiarów: 0/60';
+
+        console.log('Historia pomiarów została wyczyszczona');
+
+    } catch (error) {
+        console.error('Błąd czyszczenia historii:', error);
+
+        status.textContent =
+            'Nie udało się wyczyścić historii';
+    }
+}
 // ==========================================
 // 3. Rysowanie wykresu Canvas
 // ==========================================
+
+function formatChartTime(timestamp) {
+    const date = new Date(timestamp * 1000);
+
+    return date.toLocaleString('pl-PL', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
 
 function drawChart() {
     const canvas = document.getElementById('historyChart');
@@ -145,11 +209,15 @@ function drawChart() {
         return;
     }
 
-    // Obliczanie pozycji punktów
-    const points = historyData.map((item, index) => {
-        const x = historyData.length === 1
+    // Obliczanie pozycji punktów na podstawie rzeczywistego czasu
+    const firstTime = historyData[0].time;
+    const lastTime = historyData[historyData.length - 1].time;
+    const timeRange = lastTime - firstTime;
+
+    const points = historyData.map(item => {
+        const x = timeRange === 0
             ? left + chartWidth / 2
-            : left + (index / (historyData.length - 1)) * chartWidth;
+            : left + ((item.time - firstTime) / timeRange) * chartWidth;
 
         const moisture = Math.max(
             0,
@@ -159,7 +227,7 @@ function drawChart() {
         const y = top + chartHeight -
             (moisture / 100) * chartHeight;
 
-        return { x, y, moisture };
+        return { x, y, moisture, time: item.time };
     });
 
     // Linia wykresu
@@ -189,22 +257,31 @@ function drawChart() {
         ctx.fill();
     });
 
-    // Opisy osi X – czas od pierwszego pomiaru
-    const firstTime = historyData[0].time;
-    const lastTime = historyData[historyData.length - 1].time;
-
+    // Opisy osi X – automatyczny dobór etykiet
     ctx.fillStyle = '#718078';
-    ctx.textAlign = 'left';
+    ctx.font = '10px Arial';
     ctx.textBaseline = 'top';
 
-    ctx.fillText('0 s', left, height - bottom + 10);
+    const labelCount = Math.min(4, points.length);
 
-    if (historyData.length > 1) {
-        ctx.textAlign = 'right';
+    for (let i = 0; i < labelCount; i++) {
+        const index = labelCount === 1
+            ? 0
+            : Math.round(
+                (i / (labelCount - 1)) * (points.length - 1)
+            );
+
+        const point = points[index];
+
+        ctx.textAlign = i === 0
+            ? 'left'
+            : i === labelCount - 1
+                ? 'right'
+                : 'center';
 
         ctx.fillText(
-            (lastTime - firstTime) + ' s',
-            width - right,
+            formatChartTime(point.time),
+            point.x,
             height - bottom + 10
         );
     }
@@ -455,7 +532,7 @@ loadWateringConfig();
 updateWateringStatus();
 
 setInterval(updateMoisture, 2000);
-setInterval(updateHistory, 2000);
+setInterval(updateHistory, 10000);
 setInterval(updateWateringStatus, 2000);
 
 // Ponowna synchronizacja co godzinę

@@ -1,6 +1,7 @@
 
 #include "history.h"
 
+#include <string.h>
 #include <stdio.h>
 #include "esp_log.h"
 #include <time.h>
@@ -308,4 +309,71 @@ size_t history_get_persistent(
     xSemaphoreGive(persistent_mutex);
 
     return count;
+}
+
+esp_err_t history_clear(void)
+{
+    if (!history_initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    xSemaphoreTake(persistent_mutex, portMAX_DELAY);
+
+    esp_err_t err = ESP_OK;
+    char key[8];
+
+    // Usuwanie wszystkich zapisanych rekordów
+    for (uint32_t i = 0; i < HISTORY_CAPACITY; i++) {
+        make_record_key(key, sizeof(key), i);
+
+        err = nvs_erase_key(history_nvs_handle, key);
+
+        if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+            ESP_LOGE(TAG, "Failed to erase %s: %s",
+                     key, esp_err_to_name(err));
+            break;
+        }
+    }
+
+    // Usunięcie metadanych
+    if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
+        err = nvs_erase_key(history_nvs_handle, "meta");
+
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            err = ESP_OK;
+        }
+    }
+
+    // Zapis zmian w pamięci NVS
+    if (err == ESP_OK) {
+        err = nvs_commit(history_nvs_handle);
+    }
+
+    if (err == ESP_OK) {
+        persistent_write_index = 0;
+        persistent_count = 0;
+        last_persist_us = 0;
+
+        memset(persistent_history, 0, sizeof(persistent_history));
+
+        // Wyczyszczenie historii RAM
+        portENTER_CRITICAL(&history_lock);
+
+        memset(history_values, 0, sizeof(history_values));
+        memset(history_timestamps, 0, sizeof(history_timestamps));
+
+        write_index = 0;
+        stored_count = 0;
+
+        portEXIT_CRITICAL(&history_lock);
+
+        ESP_LOGI(TAG, "Persistent history cleared successfully");
+    } else {
+        ESP_LOGE(TAG, "History clearing failed: %s",
+                 esp_err_to_name(err));
+    }
+
+    xSemaphoreGive(persistent_mutex);
+
+    return err;
 }

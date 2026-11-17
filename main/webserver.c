@@ -90,6 +90,9 @@ static esp_err_t root_handler(httpd_req_t *req)
         "<p class='muted chart-info' id='historyStatus'>"
         "Oczekiwanie na dane..."
         "</p>"
+        "<button class='btn btn-stop' onclick='clearHistory()'>"
+        "Wyczyść historię pomiarów"
+        "</button>"
         "</section>"
 
         "<section class='card control-card'>"
@@ -315,6 +318,40 @@ static esp_err_t history_handler(httpd_req_t *req)
     return err;
 }
 
+/* =========================
+   CZYSZCZENIE HISTORII POMIARÓW
+   POST /api/history/clear
+   ========================= */
+
+static esp_err_t history_clear_handler(httpd_req_t *req)
+{
+    ESP_LOGI(TAG, "History clear request received");
+
+    esp_err_t err = history_clear();
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "History clear failed: %s",
+                 esp_err_to_name(err));
+
+        httpd_resp_send_err(
+            req,
+            HTTPD_500_INTERNAL_SERVER_ERROR,
+            "Failed to clear history"
+        );
+
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(TAG, "History cleared successfully");
+
+    httpd_resp_set_type(req, "application/json");
+
+    return httpd_resp_send(
+        req,
+        "{\"status\":\"cleared\"}",
+        HTTPD_RESP_USE_STRLEN
+    );
+}
 
 /* =========================
    KONFIGURACJA PODLEWANIA
@@ -869,6 +906,22 @@ esp_err_t webserver_start(void)
         return err;
     }
 
+    /* API czyszczenia historii pomiarów */
+
+    httpd_uri_t history_clear_uri = {
+        .uri = "/api/history/clear",
+        .method = HTTP_POST,
+        .handler = history_clear_handler,
+        .user_ctx = NULL
+    };
+
+    err = httpd_register_uri_handler(server, &history_clear_uri);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "History clear URI registration failed");
+        httpd_stop(server);
+        return err;
+    }
 
     /* API konfiguracji automatycznego podlewania */
 
@@ -935,7 +988,7 @@ esp_err_t webserver_start(void)
     }
 
     ESP_LOGI(TAG, "HTTP server started");
-    ESP_LOGI(TAG, "Registered 10 HTTP endpoints");
+    ESP_LOGI(TAG, "Registered 12 HTTP endpoints");
 
     return ESP_OK;
 }
