@@ -124,6 +124,13 @@ function formatChartTime(timestamp) {
 }
 
 function drawChart() {
+    const startThreshold = Number(
+        document.getElementById('startThreshold').value
+    );
+
+    const stopThreshold = Number(
+        document.getElementById('stopThreshold').value
+    );
     const canvas = document.getElementById('historyChart');
 
     if (!canvas) {
@@ -172,6 +179,55 @@ function drawChart() {
         ctx.fillStyle = '#718078';
         ctx.fillText(value + '%', left - 8, y);
     }
+
+        // Progi automatycznego podlewania
+    const thresholds = [
+        {
+            value: startThreshold,
+            color: '#d97706',
+            label: 'Próg podlewania'
+        },
+        {
+            value: stopThreshold,
+            color: '#2563eb',
+            label: 'Próg zakończenia'
+        }
+    ];
+
+    thresholds.forEach(threshold => {
+        if (
+            !Number.isFinite(threshold.value) ||
+            threshold.value < 0 ||
+            threshold.value > 100
+        ) {
+            return;
+        }
+
+        const y = top + chartHeight -
+            (threshold.value / 100) * chartHeight;
+
+        ctx.beginPath();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = threshold.color;
+        ctx.lineWidth = 1.5;
+
+        ctx.moveTo(left, y);
+        ctx.lineTo(width - right, y);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = threshold.color;
+        ctx.font = '10px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+
+        ctx.fillText(
+            threshold.label + ' (' + threshold.value + '%)',
+            left + 5,
+            y - 3
+        );
+    });
 
     // Brak danych
     if (historyData.length === 0) {
@@ -226,11 +282,29 @@ function drawChart() {
     }
 
     // Punkty pomiarowe
-    points.forEach(point => {
+    points.forEach((point, index) => {
+        const isLatest = index === points.length - 1;
+
         ctx.beginPath();
-        ctx.arc(point.x, point.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#26834a';
+        ctx.arc(
+            point.x,
+            point.y,
+            isLatest ? 5 : 3,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fillStyle = isLatest ? '#14532d' : '#26834a';
         ctx.fill();
+
+        // Jasna obwódka najnowszego pomiaru
+        if (isLatest) {
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
+            ctx.strokeStyle = '#14532d';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        }
     });
 
     // Opisy osi X – automatyczny dobór etykiet
