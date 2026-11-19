@@ -82,6 +82,13 @@ esp_err_t sensor_read_percentage(int *percentage)
 
     int average = total / 10;
 
+    // Wykrywanie sygnału bliskiego skrajnym wartościom ADC.
+    // Może wskazywać np. na zwarcie lub problem z połączeniem.
+    if (average <= 50 || average >= 4090) {
+        ESP_LOGE(TAG, "Suspicious ADC value: %d", average);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
     // Wartości kalibracyjne
     const int DRY_VALUE = 3150;
     const int WET_VALUE = 2500;

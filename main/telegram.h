@@ -5,18 +5,15 @@
 #include "esp_err.h"
 
 /**
- * @brief Initializes the Telegram notification module.
- *
- * @return ESP_OK if initialization was successful.
+ * @brief Initializes the Telegram notification queue and worker task.
  */
 esp_err_t telegram_init(void);
 
 /**
- * @brief Sends a text message to the configured Telegram chat.
+ * @brief Adds a message to the Telegram notification queue.
  *
- * @param message Message content.
- * @return ESP_OK if the message was sent successfully.
+ * Does not wait for the HTTP request to finish.
  */
-esp_err_t telegram_send_message(const char *message);
+esp_err_t telegram_notify(const char *message);
 
 #endif

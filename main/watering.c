@@ -1,19 +1,17 @@
-#include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
-#include "esp_wifi.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "watering.h"
 #include "telegram.h"
 #include "pump.h"
 
-#include "esp_log.h"
-#include "esp_timer.h"
 
 // Zabezpieczenie developmentowe.
 // 1 = tylko symulacja, 0 = fizyczne sterowanie pompą.
@@ -37,55 +35,65 @@ static portMUX_TYPE state_mux = portMUX_INITIALIZER_UNLOCKED;
 #define NVS_KEY_START "start"
 #define NVS_KEY_STOP "stop"
 
-static void telegram_notification_task(void *pvParameters)
+static void watering_notify(const char *message)
 {
-    const char *message = (const char *)pvParameters;
-
-    esp_err_t err = ESP_FAIL;
-
-    for (int attempt = 0; attempt < 10; attempt++) {
-        wifi_ap_record_t ap_info;
-
-        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
-            ESP_LOGI(TAG, "Wi-Fi available - sending Telegram notification");
-
-            err = telegram_send_message(message);
-
-            if (err == ESP_OK) {
-                break;
-            }
-        } else {
-            ESP_LOGI(TAG, "Waiting for Wi-Fi before Telegram notification");
-        }
-
-        vTaskDelay(pdMS_TO_TICKS(5000));
-    }
+    esp_err_t err = telegram_notify(message);
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to send Telegram notification after retries");
+        ESP_LOGE(
+            TAG,
+            "Failed to enqueue Telegram notification: %s",
+            esp_err_to_name(err)
+        );
     }
-
-    vTaskDelete(NULL);
 }
 
 static void watering_notify_start(bool dry_run)
 {
-    const char *message = dry_run
-        ? "Smart Plant: Automatic watering cycle started (DRY RUN). Pump was not activated."
-        : "Smart Plant: Automatic watering cycle started.";
+    watering_notify(
+        dry_run
+            ? "Smart Plant: Automatic watering cycle started (DRY RUN). Pump was not activated."
+            : "Smart Plant: Automatic watering cycle started."
+    );
+}
 
-    BaseType_t result = xTaskCreate(
-        telegram_notification_task,
-        "telegram_notify",
-        8192,
-        (void *)message,
-        4,
-        NULL
+static void watering_notify_finished(bool dry_run)
+{
+    watering_notify(
+        dry_run
+            ? "Smart Plant: Watering simulation finished (DRY RUN). Pump was not activated."
+            : "Smart Plant: Automatic watering finished."
+    );
+}
+
+static void watering_notify_low_moisture(int moisture, int threshold)
+{
+    char message[192];
+
+    snprintf(
+        message,
+        sizeof(message),
+        "Smart Plant: Low soil moisture! Current level: %d%% (start threshold: %d%%).",
+        moisture,
+        threshold
     );
 
-    if (result != pdPASS) {
-        ESP_LOGE(TAG, "Failed to create Telegram notification task");
-    }
+    watering_notify(message);
+}
+
+static void watering_notify_moisture_recovered(int moisture, int threshold)
+{
+    char message[192];
+
+    snprintf(
+        message,
+        sizeof(message),
+        "Smart Plant: Soil moisture recovered to %d%% (stop threshold: %d%%).",
+        moisture,
+        threshold
+    );
+
+    watering_notify(message);
 }
 
 static watering_config_t watering_config = {
@@ -98,6 +106,7 @@ static watering_config_t watering_config = {
 static portMUX_TYPE watering_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static watering_state_t watering_state = WATERING_STATE_IDLE;
+static bool low_moisture_alert_active = false;
 
 // Czas rozpoczęcia aktualnego stanu.
 static int64_t state_started_us = 0;
@@ -405,6 +414,30 @@ void watering_process(int moisture)
 
     int64_t now = esp_timer_get_time();
 
+    // Powiadomienia o zmianach wilgotności.
+    if (moisture >= 0 && moisture <= 100) {
+
+        if (moisture < config.start_threshold &&
+            !low_moisture_alert_active) {
+
+            low_moisture_alert_active = true;
+
+            watering_notify_low_moisture(
+                moisture,
+                config.start_threshold
+            );
+        }
+        else if (moisture >= config.stop_threshold &&
+                low_moisture_alert_active) {
+
+            low_moisture_alert_active = false;
+
+            watering_notify_moisture_recovered(
+                moisture,
+                config.stop_threshold
+            );
+        }
+    }
     // Automatyka wyłączona.
     if (!config.enabled) {
 
@@ -481,6 +514,7 @@ void watering_process(int moisture)
                 );
 
                 watering_change_state(WATERING_STATE_SOAKING);
+                watering_notify_finished(config.dry_run);
             }
 
             break;

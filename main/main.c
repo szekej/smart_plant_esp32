@@ -11,51 +11,27 @@
 #include "history.h"
 #include "watering.h"
 #include "telegram.h"
-#include "esp_wifi.h"
-#include "esp_err.h"
-#include <stdlib.h>
+
+#include <stdbool.h>
 
 static const char *TAG = "SMART_PLANT";
+#define SENSOR_ERROR_THRESHOLD 3
 
+static int consecutive_sensor_errors = 0;
+static bool sensor_error_alert_active = false;
 
-static void telegram_test_task(void *pvParameters)
+static void sensor_notify(const char *message)
 {
-    wifi_ap_record_t ap_info;
+    esp_err_t err = telegram_notify(message);
 
-    while (true) {
-
-        // Czekamy na połączenie z zewnętrzną siecią Wi-Fi.
-        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
-
-            // Dajemy chwilę na uzyskanie adresu IP.
-            vTaskDelay(pdMS_TO_TICKS(3000));
-
-            ESP_LOGI("TELEGRAM", "Trying to send test message");
-
-            esp_err_t err = telegram_send_message(
-                "Smart Plant: Telegram connection test successful!"
-            );
-
-            if (err == ESP_OK) {
-                ESP_LOGI("TELEGRAM", "Test message delivered");
-                break;
-            }
-
-            ESP_LOGW(
-                "TELEGRAM",
-                "Message sending failed. Retrying in 30 seconds"
-            );
-
-        } else {
-            ESP_LOGI("TELEGRAM", "Waiting for external Wi-Fi connection");
-        }
-
-        vTaskDelay(pdMS_TO_TICKS(30000));
+    if (err != ESP_OK) {
+        ESP_LOGE(
+            TAG,
+            "Failed to enqueue sensor notification: %s",
+            esp_err_to_name(err)
+        );
     }
-
-    vTaskDelete(NULL);
 }
-
 
 void app_main(void)
 {
@@ -84,25 +60,12 @@ void app_main(void)
 
     ESP_ERROR_CHECK(watering_init());
 
+    ESP_ERROR_CHECK(telegram_init());
+
     // Uruchomienie Wi-Fi Access Point
     ESP_ERROR_CHECK(wifi_init());
 
-    ESP_ERROR_CHECK(telegram_init());
-
     ESP_ERROR_CHECK(webserver_start());  
-
-    BaseType_t task_result = xTaskCreate(
-        telegram_test_task,
-        "telegram_test",
-        8192,
-        NULL,
-        4,
-        NULL
-    );
-
-    if (task_result != pdPASS) {
-        ESP_LOGE("TELEGRAM", "Failed to create Telegram test task");
-    }    
 
     ESP_LOGI(TAG, "Smart Plant system started");
 
@@ -112,15 +75,48 @@ void app_main(void)
         esp_err_t err = sensor_read_percentage(&percentage);
 
         if (err == ESP_OK) {
-            history_add(percentage);
 
+            // Poprawny odczyt po wcześniejszej awarii.
+            if (sensor_error_alert_active) {
+                sensor_notify(
+                    "Smart Plant: Soil moisture sensor is working again."
+                );
+
+                ESP_LOGI(TAG, "Sensor recovered");
+
+                sensor_error_alert_active = false;
+            }
+
+            consecutive_sensor_errors = 0;
+
+            history_add(percentage);
             history_persist_if_due(percentage);
 
             ESP_LOGI(TAG, "Soil moisture: %d%%", percentage);
 
             watering_process(percentage);
+
         } else {
-            ESP_LOGE(TAG, "Sensor read failed");
+
+            consecutive_sensor_errors++;
+
+            ESP_LOGE(
+                TAG,
+                "Sensor read failed (%d/%d): %s",
+                consecutive_sensor_errors,
+                SENSOR_ERROR_THRESHOLD,
+                esp_err_to_name(err)
+            );
+
+            if (consecutive_sensor_errors >= SENSOR_ERROR_THRESHOLD &&
+                !sensor_error_alert_active) {
+
+                sensor_notify(
+                    "Smart Plant: Sensor error! Soil moisture readings are unavailable. Please check the sensor and its wiring."
+                );
+
+                sensor_error_alert_active = true;
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(2000));

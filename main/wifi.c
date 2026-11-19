@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "telegram.h"
+
 #include "wifi.h"
 #include "wifi_config.h"
 
@@ -15,6 +17,25 @@
 #include "freertos/task.h"
 
 static const char *TAG = "WIFI";
+
+static void wifi_notify(const char *message)
+{
+    esp_err_t err = telegram_notify(message);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(
+            TAG,
+            "Failed to enqueue Wi-Fi notification: %s",
+            esp_err_to_name(err)
+        );
+    }
+}
+
+static void wifi_notify_recovery(void)
+{
+    wifi_notify("Smart Plant: Wi-Fi connection lost.");
+    wifi_notify("Smart Plant: Wi-Fi connection restored.");
+}
 
 static wifi_credentials_t s_credentials;
 
@@ -248,6 +269,9 @@ static void wifi_reconnect_task(void *pvParameters)
 
     bool use_hotspot = !router_configured;
 
+    bool has_connected_once = false;
+    bool connection_interrupted = false;
+
     while (true) {
 
         // Przed każdą próbą upewniamy się, że STA nie jest
@@ -286,6 +310,14 @@ static void wifi_reconnect_task(void *pvParameters)
                 use_hotspot ? "hotspot" : "router"
             );
 
+            if (connection_interrupted) {
+                wifi_notify_recovery();
+                connection_interrupted = false;
+            } else if (!has_connected_once) {
+                wifi_notify("Smart Plant: Wi-Fi connected successfully.");
+            }
+
+            has_connected_once = true;
             if (use_hotspot && router_configured) {
 
                 ESP_LOGI(
@@ -300,6 +332,7 @@ static void wifi_reconnect_task(void *pvParameters)
                 if (disconnected) {
 
                     ESP_LOGW(TAG, "Hotspot disconnected");
+                    connection_interrupted = true;
 
                     vTaskDelay(pdMS_TO_TICKS(retry_interval));
                     use_hotspot = true;
@@ -326,6 +359,7 @@ static void wifi_reconnect_task(void *pvParameters)
             wifi_wait_for_disconnect(portMAX_DELAY);
 
             ESP_LOGW(TAG, "Network disconnected");
+            connection_interrupted = true;
 
             if (!use_hotspot && hotspot_configured) {
                 use_hotspot = true;
@@ -363,6 +397,7 @@ static void wifi_reconnect_task(void *pvParameters)
         }
     }
 }
+
 
 esp_err_t wifi_init(void)
 {
