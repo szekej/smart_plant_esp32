@@ -10,9 +10,52 @@
 #include "wifi.h"
 #include "history.h"
 #include "watering.h"
+#include "telegram.h"
+#include "esp_wifi.h"
+#include "esp_err.h"
 #include <stdlib.h>
 
 static const char *TAG = "SMART_PLANT";
+
+
+static void telegram_test_task(void *pvParameters)
+{
+    wifi_ap_record_t ap_info;
+
+    while (true) {
+
+        // Czekamy na połączenie z zewnętrzną siecią Wi-Fi.
+        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
+
+            // Dajemy chwilę na uzyskanie adresu IP.
+            vTaskDelay(pdMS_TO_TICKS(3000));
+
+            ESP_LOGI("TELEGRAM", "Trying to send test message");
+
+            esp_err_t err = telegram_send_message(
+                "Smart Plant: Telegram connection test successful!"
+            );
+
+            if (err == ESP_OK) {
+                ESP_LOGI("TELEGRAM", "Test message delivered");
+                break;
+            }
+
+            ESP_LOGW(
+                "TELEGRAM",
+                "Message sending failed. Retrying in 30 seconds"
+            );
+
+        } else {
+            ESP_LOGI("TELEGRAM", "Waiting for external Wi-Fi connection");
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(30000));
+    }
+
+    vTaskDelete(NULL);
+}
+
 
 void app_main(void)
 {
@@ -44,7 +87,22 @@ void app_main(void)
     // Uruchomienie Wi-Fi Access Point
     ESP_ERROR_CHECK(wifi_init());
 
-    ESP_ERROR_CHECK(webserver_start());    
+    ESP_ERROR_CHECK(telegram_init());
+
+    ESP_ERROR_CHECK(webserver_start());  
+
+    BaseType_t task_result = xTaskCreate(
+        telegram_test_task,
+        "telegram_test",
+        8192,
+        NULL,
+        4,
+        NULL
+    );
+
+    if (task_result != pdPASS) {
+        ESP_LOGE("TELEGRAM", "Failed to create Telegram test task");
+    }    
 
     ESP_LOGI(TAG, "Smart Plant system started");
 

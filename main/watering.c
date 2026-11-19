@@ -6,8 +6,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-
+#include "esp_wifi.h"
+#include "esp_timer.h"
 #include "watering.h"
+#include "telegram.h"
 #include "pump.h"
 
 #include "esp_log.h"
@@ -34,6 +36,57 @@ static portMUX_TYPE state_mux = portMUX_INITIALIZER_UNLOCKED;
 #define NVS_KEY_ENABLED "enabled"
 #define NVS_KEY_START "start"
 #define NVS_KEY_STOP "stop"
+
+static void telegram_notification_task(void *pvParameters)
+{
+    const char *message = (const char *)pvParameters;
+
+    esp_err_t err = ESP_FAIL;
+
+    for (int attempt = 0; attempt < 10; attempt++) {
+        wifi_ap_record_t ap_info;
+
+        if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
+            ESP_LOGI(TAG, "Wi-Fi available - sending Telegram notification");
+
+            err = telegram_send_message(message);
+
+            if (err == ESP_OK) {
+                break;
+            }
+        } else {
+            ESP_LOGI(TAG, "Waiting for Wi-Fi before Telegram notification");
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(5000));
+    }
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to send Telegram notification after retries");
+    }
+
+    vTaskDelete(NULL);
+}
+
+static void watering_notify_start(bool dry_run)
+{
+    const char *message = dry_run
+        ? "Smart Plant: Automatic watering cycle started (DRY RUN). Pump was not activated."
+        : "Smart Plant: Automatic watering cycle started.";
+
+    BaseType_t result = xTaskCreate(
+        telegram_notification_task,
+        "telegram_notify",
+        8192,
+        (void *)message,
+        4,
+        NULL
+    );
+
+    if (result != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create Telegram notification task");
+    }
+}
 
 static watering_config_t watering_config = {
     .enabled = false,
@@ -401,6 +454,7 @@ void watering_process(int moisture)
 #endif
 
                 watering_change_state(WATERING_STATE_WATERING);
+                watering_notify_start(config.dry_run);
             }
 
             break;

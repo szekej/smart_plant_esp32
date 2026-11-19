@@ -9,6 +9,7 @@ idf_component_register(
         "history.c"
         "watering.c"
         "wifi_config.c"
+        "telegram.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES
@@ -23,5 +24,7 @@ idf_component_register(
         esp_netif
         nvs_flash
         esp_http_server
-        cjson    
+        esp_http_client
+        mbedtls
+        cjson
 )

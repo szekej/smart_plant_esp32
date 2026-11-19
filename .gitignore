@@ -1,3 +1,6 @@
+main/telegram_secrets.h
+main/wifi_secrets.h
+
 # macOS
 .DS_Store
 .AppleDouble

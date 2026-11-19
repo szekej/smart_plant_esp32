@@ -205,12 +205,18 @@ static bool wifi_wait_for_disconnect(uint32_t timeout_ms)
 
 static bool wifi_disconnect_from_network(void)
 {
-    esp_err_t err = esp_wifi_disconnect();
+    // Sprawdzamy, czy STA jest faktycznie połączone.
+    wifi_ap_record_t ap_info;
 
-    if (err == ESP_ERR_WIFI_NOT_CONNECT) {
+    esp_err_t err = esp_wifi_sta_get_ap_info(&ap_info);
+
+    if (err != ESP_OK) {
         ESP_LOGI(TAG, "Station is already disconnected");
         return true;
     }
+
+    // Rozłączamy tylko wtedy, gdy istnieje aktywne połączenie.
+    err = esp_wifi_disconnect();
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to disconnect: %s", esp_err_to_name(err));
