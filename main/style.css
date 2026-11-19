@@ -271,3 +271,55 @@ footer {
 .moisture-value.moisture-wet {
     color: #2563a6;
 }
+
+/* ==========================================
+   Konfiguracja Wi-Fi
+   ========================================== */
+
+.wifi-network {
+    margin-bottom: 20px;
+    padding: 16px;
+    background: #f7faf8;
+    border: 1px solid #dcebe0;
+    border-radius: 12px;
+}
+
+.wifi-network h3 {
+    margin: 0 0 16px;
+    color: #26834a;
+    font-size: 15px;
+}
+
+.wifi-network label {
+    display: block;
+    margin: 12px 0 6px;
+    color: #617168;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.wifi-network input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #d5dfd8;
+    border-radius: 8px;
+    background: white;
+    color: #203328;
+    font-size: 14px;
+    outline: none;
+}
+
+.wifi-network input:focus {
+    border-color: #26834a;
+    box-shadow: 0 0 0 2px rgba(38, 131, 74, 0.12);
+}
+
+.wifi-info {
+    line-height: 1.5;
+    margin-bottom: 16px;
+}
+
+#wifiStatus {
+    margin-bottom: 0;
+    line-height: 1.5;
+}

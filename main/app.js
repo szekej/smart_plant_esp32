@@ -601,6 +601,102 @@ async function updateMoisture() {
 }
 
 // ==========================================
+// 6.1. Konfiguracja Wi-Fi
+// ==========================================
+
+async function saveWifiConfig() {
+    const status = document.getElementById('wifiStatus');
+
+    const config = {
+        router_ssid: document.getElementById('routerSsid').value.trim(),
+        router_password: document.getElementById('routerPassword').value,
+        hotspot_ssid: document.getElementById('hotspotSsid').value.trim(),
+        hotspot_password: document.getElementById('hotspotPassword').value
+    };
+
+    // Walidacja konfiguracji
+    const networks = [
+        {
+            name: 'Router',
+            ssid: config.router_ssid,
+            password: config.router_password
+        },
+        {
+            name: 'Hotspot',
+            ssid: config.hotspot_ssid,
+            password: config.hotspot_password
+        }
+    ];
+
+    for (const network of networks) {
+        if (network.ssid.length > 32 || network.password.length > 63) {
+            status.textContent =
+                network.name + ': przekroczono maksymalną długość danych.';
+            return;
+        }
+
+        if (
+            (network.ssid.length === 0) !==
+            (network.password.length === 0)
+        ) {
+            status.textContent =
+                network.name + ': podaj zarówno SSID, jak i hasło.';
+            return;
+        }
+
+        if (
+            network.ssid.length > 0 &&
+            network.password.length < 8
+        ) {
+            status.textContent =
+                network.name + ': hasło musi mieć co najmniej 8 znaków.';
+            return;
+        }
+    }
+
+    if (!config.router_ssid && !config.hotspot_ssid) {
+        status.textContent =
+            'Skonfiguruj przynajmniej jedną sieć Wi-Fi.';
+        return;
+    }
+
+    try {
+        status.textContent = 'Zapisywanie konfiguracji...';
+
+        const response = await fetch('/api/wifi/config', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(config)
+        });
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+
+        const result = await response.json();
+
+        if (result.status !== 'saved') {
+            throw new Error('Nieprawidłowa odpowiedź serwera');
+        }
+
+        // Czyścimy hasła z formularza po zapisaniu
+        document.getElementById('routerPassword').value = '';
+        document.getElementById('hotspotPassword').value = '';
+
+        status.textContent =
+            'Konfiguracja zapisana. Zrestartuj ESP32, aby zastosować zmiany.';
+
+    } catch (error) {
+        console.error('Błąd zapisywania konfiguracji Wi-Fi:', error);
+
+        status.textContent =
+            'Nie udało się zapisać konfiguracji Wi-Fi.';
+    }
+}
+
+// ==========================================
 // 7. Uruchomienie dashboardu
 // ==========================================
 

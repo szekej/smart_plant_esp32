@@ -7,6 +7,8 @@
 #include "pump.h"
 #include "history.h"
 #include "watering.h"
+#include "wifi_config.h"
+#include "cJSON.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -171,7 +173,52 @@ static esp_err_t root_handler(httpd_req_t *req)
 
         "</section>"
 
+                "<section class='card control-card'>"
+        "<div class='section-heading'>"
+        "<div>"
+        "<h2>Konfiguracja Wi-Fi</h2>"
+        "<p class='muted'>Połączenie ESP32 z internetem</p>"
+        "</div>"
+        "</div>"
 
+        "<div class='wifi-network'>"
+        "<h3>Router domowy</h3>"
+
+        "<label for='routerSsid'>Nazwa sieci (SSID)</label>"
+        "<input type='text' id='routerSsid' maxlength='32' "
+        "placeholder='Nazwa routera' autocomplete='off'>"
+
+        "<label for='routerPassword'>Hasło</label>"
+        "<input type='password' id='routerPassword' maxlength='63' "
+        "placeholder='Hasło do routera' autocomplete='new-password'>"
+        "</div>"
+
+        "<div class='wifi-network'>"
+        "<h3>Hotspot telefonu</h3>"
+
+        "<label for='hotspotSsid'>Nazwa sieci (SSID)</label>"
+        "<input type='text' id='hotspotSsid' maxlength='32' "
+        "placeholder='Nazwa hotspotu' autocomplete='off'>"
+
+        "<label for='hotspotPassword'>Hasło</label>"
+        "<input type='password' id='hotspotPassword' maxlength='63' "
+        "placeholder='Hasło do hotspotu' autocomplete='new-password'>"
+        "</div>"
+
+        "<p class='muted wifi-info'>"
+        "Puste SSID i hasło oznaczają wyłączenie danej sieci. "
+        "Po zapisaniu konfiguracji wymagany jest restart ESP32."
+        "</p>"
+
+        "<button class='btn btn-start' onclick='saveWifiConfig()'>"
+        "Zapisz konfigurację Wi-Fi"
+        "</button>"
+
+        "<p class='muted' id='wifiStatus'>"
+        "Konfiguracja nie została jeszcze zapisana."
+        "</p>"
+        "</section>"
+        
         "<footer>"
         "Smart Plant · ESP32 IoT"
         "</footer>"
@@ -770,6 +817,144 @@ static esp_err_t time_sync_handler(httpd_req_t *req)
     );
 }
 
+static esp_err_t wifi_config_post_handler(httpd_req_t *req)
+{
+    char body[1024];
+
+    // Ograniczamy rozmiar żądania, żeby nie zużywać nadmiernie pamięci ESP32.
+    if (req->content_len <= 0 || req->content_len >= sizeof(body)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "Invalid request body size");
+        return ESP_FAIL;
+    }
+
+    // Odbieramy całe body — jedno wywołanie recv nie musi odebrać wszystkiego.
+    int total_received = 0;
+
+    while (total_received < req->content_len) {
+        int received = httpd_req_recv(
+            req,
+            body + total_received,
+            req->content_len - total_received
+        );
+
+        if (received <= 0) {
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                "Failed to receive request body");
+            return ESP_FAIL;
+        }
+
+        total_received += received;
+    }
+
+    body[total_received] = '\0';
+
+    // Parsowanie JSON.
+    cJSON *root = cJSON_Parse(body);
+
+    if (root == NULL) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "Invalid JSON");
+        return ESP_FAIL;
+    }
+
+    // Pobranie pól z JSON.
+    cJSON *router_ssid = cJSON_GetObjectItemCaseSensitive(root, "router_ssid");
+    cJSON *router_password = cJSON_GetObjectItemCaseSensitive(root, "router_password");
+    cJSON *hotspot_ssid = cJSON_GetObjectItemCaseSensitive(root, "hotspot_ssid");
+    cJSON *hotspot_password = cJSON_GetObjectItemCaseSensitive(root, "hotspot_password");
+
+    // Wszystkie pola muszą być tekstami.
+    if (!cJSON_IsString(router_ssid) ||
+        !cJSON_IsString(router_password) ||
+        !cJSON_IsString(hotspot_ssid) ||
+        !cJSON_IsString(hotspot_password)) {
+
+        cJSON_Delete(root);
+
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "Missing or invalid Wi-Fi fields");
+        return ESP_FAIL;
+    }
+
+    // Długości SSID i haseł.
+    size_t router_ssid_len = strlen(router_ssid->valuestring);
+    size_t router_password_len = strlen(router_password->valuestring);
+    size_t hotspot_ssid_len = strlen(hotspot_ssid->valuestring);
+    size_t hotspot_password_len = strlen(hotspot_password->valuestring);
+
+    if (router_ssid_len > WIFI_SSID_MAX_LEN ||
+        router_password_len > WIFI_PASSWORD_MAX_LEN ||
+        hotspot_ssid_len > WIFI_SSID_MAX_LEN ||
+        hotspot_password_len > WIFI_PASSWORD_MAX_LEN) {
+
+        cJSON_Delete(root);
+
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "SSID or password is too long");
+        return ESP_FAIL;
+    }
+
+    // Pusta nazwa sieci oznacza wyłączenie danego połączenia.
+    // Dla skonfigurowanej sieci wymagamy hasła WPA/WPA2 (8–63 znaki).
+    bool router_valid =
+        (router_ssid_len == 0 && router_password_len == 0) ||
+        (router_ssid_len > 0 &&
+         router_password_len >= 8 &&
+         router_password_len <= 63);
+
+    bool hotspot_valid =
+        (hotspot_ssid_len == 0 && hotspot_password_len == 0) ||
+        (hotspot_ssid_len > 0 &&
+         hotspot_password_len >= 8 &&
+         hotspot_password_len <= 63);
+
+    if (!router_valid || !hotspot_valid) {
+        cJSON_Delete(root);
+
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "Each configured network needs a password of 8-63 characters");
+        return ESP_FAIL;
+    }
+
+    // Przygotowanie struktury do zapisu w NVS.
+    wifi_credentials_t config = {0};
+
+    snprintf(config.router_ssid, sizeof(config.router_ssid),
+             "%s", router_ssid->valuestring);
+
+    snprintf(config.router_password, sizeof(config.router_password),
+             "%s", router_password->valuestring);
+
+    snprintf(config.hotspot_ssid, sizeof(config.hotspot_ssid),
+             "%s", hotspot_ssid->valuestring);
+
+    snprintf(config.hotspot_password, sizeof(config.hotspot_password),
+             "%s", hotspot_password->valuestring);
+
+    cJSON_Delete(root);
+
+    // Zapis konfiguracji.
+    esp_err_t err = wifi_config_save(&config);
+
+    if (err != ESP_OK) {
+        ESP_LOGE("WEB_SERVER", "Failed to save Wi-Fi configuration: %s",
+                 esp_err_to_name(err));
+
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "Failed to save Wi-Fi configuration");
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI("WEB_SERVER", "Wi-Fi configuration saved");
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req,
+                       "{\"status\":\"saved\",\"restart_required\":true}");
+
+    return ESP_OK;
+}
+
 /* =========================
    URUCHOMIENIE SERWERA HTTP
    ========================= */
@@ -778,13 +963,27 @@ static esp_err_t time_sync_handler(httpd_req_t *req)
 esp_err_t webserver_start(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 13;
     httpd_handle_t server = NULL;
 
     esp_err_t err = httpd_start(&server, &config);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "HTTP server start failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    static const httpd_uri_t wifi_config_post_uri = {
+        .uri = "/api/wifi/config",
+        .method = HTTP_POST,
+        .handler = wifi_config_post_handler,
+        .user_ctx = NULL
+    };
+    err = httpd_register_uri_handler(server, &wifi_config_post_uri);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi config URI registration failed");
+        httpd_stop(server);
         return err;
     }
 
@@ -988,7 +1187,7 @@ esp_err_t webserver_start(void)
     }
 
     ESP_LOGI(TAG, "HTTP server started");
-    ESP_LOGI(TAG, "Registered 12 HTTP endpoints");
+    ESP_LOGI(TAG, "Registered 13 HTTP endpoints");
 
     return ESP_OK;
 }
