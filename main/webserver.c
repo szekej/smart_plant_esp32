@@ -29,7 +29,6 @@ static const char *TAG = "WEBSERVER";
 /* =========================
    STRONA GŁÓWNA
    ========================= */
-
 static esp_err_t root_handler(httpd_req_t *req)
 {
     const char *html =
@@ -56,6 +55,27 @@ static esp_err_t root_handler(httpd_req_t *req)
         "</div>"
         "</header>"
 
+        "<nav class='tabs' role='tablist' aria-label='Nawigacja główna'>"
+        "<button class='tab-button active' type='button' role='tab' "
+        "id='tab-button-dashboard' data-tab-target='dashboard' "
+        "aria-controls='tab-dashboard' aria-selected='true'>"
+        "Dashboard"
+        "</button>"
+        "<button class='tab-button' type='button' role='tab' "
+        "id='tab-button-history' data-tab-target='history' "
+        "aria-controls='tab-history' aria-selected='false'>"
+        "Historia"
+        "</button>"
+        "<button class='tab-button' type='button' role='tab' "
+        "id='tab-button-settings' data-tab-target='settings' "
+        "aria-controls='tab-settings' aria-selected='false'>"
+        "Ustawienia"
+        "</button>"
+        "</nav>"
+
+        "<section class='tab-panel' id='tab-dashboard' "
+        "role='tabpanel' aria-labelledby='tab-button-dashboard'>"
+
         "<section class='stats-grid'>"
 
         "<article class='card stat-card'>"
@@ -78,6 +98,77 @@ static esp_err_t root_handler(httpd_req_t *req)
 
         "</section>"
 
+        "<section class='card control-card'>"
+        "<div class='section-heading'>"
+        "<div>"
+        "<h2>Sterowanie pompą</h2>"
+        "<p class='muted'>Ręczne nawadnianie</p>"
+        "</div>"
+        "</div>"
+        "<div class='button-group'>"
+        "<button class='btn btn-start' onclick='startPump()'>"
+        "Podlej roślinę · 3 sekundy"
+        "</button>"
+        "<button class='btn btn-stop' onclick='stopPump()'>"
+        "Zatrzymaj pompę"
+        "</button>"
+        "</div>"
+        "</section>"
+
+        "<section class='card control-card'>"
+        "<div class='section-heading'>"
+        "<div>"
+        "<h2>Automatyczne podlewanie</h2>"
+        "<p class='muted'>Konfiguracja nawadniania</p>"
+        "</div>"
+        "</div>"
+
+        "<p id='wateringMode' class='muted'>"
+        "Odczytywanie trybu..."
+        "</p>"
+
+        "<div class='watering-runtime'>"
+        "<div class='runtime-heading'>"
+        "<span>Aktualny stan systemu</span>"
+        "<span class='live-label'>LIVE</span>"
+        "</div>"
+        "<p id='wateringRuntimeState' class='runtime-state'>"
+        "Oczekiwanie na status..."
+        "</p>"
+        "<p id='wateringRemaining' class='muted runtime-timer'></p>"
+        "</div>"
+
+        "<label class='watering-toggle'>"
+        "<input type='checkbox' id='wateringEnabled'>"
+        "<span>Włącz automatykę podlewania</span>"
+        "</label>"
+
+        "<div class='threshold-grid'>"
+        "<label>"
+        "Próg rozpoczęcia (%)"
+        "<input type='number' id='startThreshold' min='0' max='99' value='30'>"
+        "</label>"
+        "<label>"
+        "Próg zakończenia (%)"
+        "<input type='number' id='stopThreshold' min='1' max='100' value='40'>"
+        "</label>"
+        "</div>"
+
+        "<button class='btn btn-start watering-save' "
+        "onclick='saveWateringConfig()'>"
+        "Zapisz konfigurację"
+        "</button>"
+
+        "<p class='muted' id='wateringStatus'>"
+        "Oczekiwanie na konfigurację..."
+        "</p>"
+        "</section>"
+
+        "</section>"
+
+        "<section class='tab-panel' id='tab-history' role='tabpanel' "
+        "aria-labelledby='tab-button-history' hidden>"
+
         "<section class='card chart-card'>"
         "<div class='section-heading'>"
         "<div>"
@@ -97,83 +188,12 @@ static esp_err_t root_handler(httpd_req_t *req)
         "</button>"
         "</section>"
 
-        "<section class='card control-card'>"
-        "<div class='section-heading'>"
-        "<div>"
-        "<h2>Sterowanie pompą</h2>"
-        "<p class='muted'>Ręczne nawadnianie</p>"
-        "</div>"
-        "</div>"
-        "<div class='button-group'>"
-        "<button class='btn btn-start' onclick='startPump()'>"
-        "Podlej roślinę · 3 sekundy"
-        "</button>"
-        "<button class='btn btn-stop' onclick='stopPump()'>"
-        "Zatrzymaj pompę"
-        "</button>"
-        "</div>"
         "</section>"
 
+        "<section class='tab-panel' id='tab-settings' role='tabpanel' "
+        "aria-labelledby='tab-button-settings' hidden>"
 
         "<section class='card control-card'>"
-        "<div class='section-heading'>"
-        "<div>"
-        "<h2>Automatyczne podlewanie</h2>"
-        "<p class='muted'>Konfiguracja nawadniania</p>"
-        "</div>"
-        "</div>"
-
-        "<p id='wateringMode' class='muted'>"
-        "Tryb: DRY RUN"
-        "</p>"
-        "<div class='watering-runtime'>"
-
-        "<div class='runtime-heading'>"
-        "<span>Aktualny stan systemu</span>"
-        "<span class='live-label'>LIVE</span>"
-        "</div>"
-
-        "<p id='wateringRuntimeState' class='runtime-state'>"
-        "Oczekiwanie na status..."
-        "</p>"
-
-        "<p id='wateringRemaining' class='muted runtime-timer'>"
-        "</p>"
-
-        "</div>"
-        "<label style='display:flex;gap:10px;align-items:center;margin:15px 0;'>"
-        "<input type='checkbox' id='wateringEnabled'>"
-        "Włącz automatykę podlewania"
-        "</label>"
-
-        "<div style='display:grid;grid-template-columns:1fr 1fr;gap:12px;'>"
-
-        "<label>"
-        "Próg rozpoczęcia (%)"
-        "<input type='number' id='startThreshold' min='0' max='99' value='30' "
-        "style='display:block;width:100%;padding:10px;margin-top:6px;'>"
-        "</label>"
-
-        "<label>"
-        "Próg zakończenia (%)"
-        "<input type='number' id='stopThreshold' min='1' max='100' value='40' "
-        "style='display:block;width:100%;padding:10px;margin-top:6px;'>"
-        "</label>"
-
-        "</div>"
-
-        "<button class='btn btn-start' onclick='saveWateringConfig()' "
-        "style='margin-top:15px;'>"
-        "Zapisz konfigurację"
-        "</button>"
-
-        "<p class='muted' id='wateringStatus'>"
-        "Oczekiwanie na konfigurację..."
-        "</p>"
-
-        "</section>"
-
-                "<section class='card control-card'>"
         "<div class='section-heading'>"
         "<div>"
         "<h2>Konfiguracja Wi-Fi</h2>"
@@ -183,11 +203,9 @@ static esp_err_t root_handler(httpd_req_t *req)
 
         "<div class='wifi-network'>"
         "<h3>Router domowy</h3>"
-
         "<label for='routerSsid'>Nazwa sieci (SSID)</label>"
         "<input type='text' id='routerSsid' maxlength='32' "
         "placeholder='Nazwa routera' autocomplete='off'>"
-
         "<label for='routerPassword'>Hasło</label>"
         "<input type='password' id='routerPassword' maxlength='63' "
         "placeholder='Hasło do routera' autocomplete='new-password'>"
@@ -195,11 +213,9 @@ static esp_err_t root_handler(httpd_req_t *req)
 
         "<div class='wifi-network'>"
         "<h3>Hotspot telefonu</h3>"
-
         "<label for='hotspotSsid'>Nazwa sieci (SSID)</label>"
         "<input type='text' id='hotspotSsid' maxlength='32' "
         "placeholder='Nazwa hotspotu' autocomplete='off'>"
-
         "<label for='hotspotPassword'>Hasło</label>"
         "<input type='password' id='hotspotPassword' maxlength='63' "
         "placeholder='Hasło do hotspotu' autocomplete='new-password'>"
@@ -218,7 +234,9 @@ static esp_err_t root_handler(httpd_req_t *req)
         "Konfiguracja nie została jeszcze zapisana."
         "</p>"
         "</section>"
-        
+
+        "</section>"
+
         "<footer>"
         "Smart Plant · ESP32 IoT"
         "</footer>"

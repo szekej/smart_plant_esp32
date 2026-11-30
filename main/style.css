@@ -1,4 +1,3 @@
-
 * {
     box-sizing: border-box;
 }
@@ -53,6 +52,62 @@ body {
     border-radius: 50%;
     background: #269b62;
 }
+
+/* ==========================================
+   Nawigacja zakładek
+   ========================================== */
+
+.tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 20px;
+    padding: 6px;
+    background: #e5ece7;
+    border-radius: 12px;
+}
+
+.tab-button {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 16px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #617168;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    transition:
+        background 0.2s,
+        color 0.2s,
+        box-shadow 0.2s;
+}
+
+.tab-button:hover {
+    background: rgba(255, 255, 255, 0.65);
+    color: #203328;
+}
+
+.tab-button.active {
+    background: #26834a;
+    color: white;
+    box-shadow: 0 2px 5px rgba(30, 60, 40, 0.12);
+}
+
+.tab-button:focus-visible {
+    outline: 3px solid rgba(38, 131, 74, 0.35);
+    outline-offset: 2px;
+}
+
+/* Ukryte zakładki nie zajmują miejsca w układzie. */
+.tab-panel[hidden] {
+    display: none !important;
+}
+
+/* ==========================================
+   Karty i statystyki
+   ========================================== */
 
 .stats-grid {
     display: grid;
@@ -129,6 +184,10 @@ body {
     font-weight: bold;
 }
 
+/* ==========================================
+   Wykres historii
+   ========================================== */
+
 .chart-container {
     position: relative;
     width: 100%;
@@ -142,8 +201,12 @@ body {
 }
 
 .chart-info {
-    margin-bottom: 0;
+    margin-bottom: 12px;
 }
+
+/* ==========================================
+   Przyciski
+   ========================================== */
 
 .button-group {
     display: flex;
@@ -180,6 +243,10 @@ body {
     color: #b33d32;
 }
 
+/* ==========================================
+   Stopka
+   ========================================== */
+
 footer {
     padding: 12px;
     color: #8a9990;
@@ -187,41 +254,6 @@ footer {
     text-align: center;
 }
 
-@media (max-width: 600px) {
-    body {
-        padding: 16px;
-    }
-
-    .header h1 {
-        font-size: 24px;
-    }
-
-    .stats-grid {
-        grid-template-columns: 1fr;
-        gap: 12px;
-    }
-
-    .card {
-        padding: 20px;
-    }
-
-    .moisture-value {
-        font-size: 42px;
-    }
-
-    .chart-container {
-        height: 210px;
-    }
-
-    .button-group {
-        flex-direction: column;
-    }
-
-    .btn {
-        width: 100%;
-        min-height: 48px;
-    }
-}
 /* ==========================================
    Status automatycznego podlewania
    ========================================== */
@@ -258,7 +290,9 @@ footer {
     font-variant-numeric: tabular-nums;
 }
 
-/* Dynamiczny status wilgotności gleby */
+/* ==========================================
+   Dynamiczny status wilgotności gleby
+   ========================================== */
 
 .moisture-value.moisture-dry {
     color: #d97706;
@@ -270,6 +304,62 @@ footer {
 
 .moisture-value.moisture-wet {
     color: #2563a6;
+}
+
+/* ==========================================
+   Pola konfiguracji automatyki
+   ========================================== */
+
+.watering-toggle {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 15px 0;
+    color: #203328;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.watering-toggle input {
+    width: 17px;
+    height: 17px;
+    accent-color: #26834a;
+    cursor: pointer;
+}
+
+.threshold-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.threshold-grid label {
+    color: #617168;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.threshold-grid input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 10px;
+    border: 1px solid #d5dfd8;
+    border-radius: 8px;
+    background: white;
+    color: #203328;
+    font-size: 14px;
+    outline: none;
+}
+
+.threshold-grid input:focus {
+    border-color: #26834a;
+    box-shadow: 0 0 0 2px rgba(38, 131, 74, 0.12);
+}
+
+.watering-save {
+    width: 100%;
+    margin-top: 15px;
 }
 
 /* ==========================================
@@ -322,4 +412,78 @@ footer {
 #wifiStatus {
     margin-bottom: 0;
     line-height: 1.5;
+}
+
+/* ==========================================
+   Responsywność
+   ========================================== */
+
+@media (max-width: 600px) {
+    body {
+        padding: 16px;
+    }
+
+    .header {
+        gap: 12px;
+    }
+
+    .header h1 {
+        font-size: 24px;
+    }
+
+    .tabs {
+        gap: 4px;
+        padding: 5px;
+    }
+
+    .tab-button {
+        padding: 11px 8px;
+        font-size: 13px;
+    }
+
+    .stats-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .card {
+        padding: 20px;
+    }
+
+    .moisture-value {
+        font-size: 42px;
+    }
+
+    .chart-container {
+        height: 210px;
+    }
+
+    .button-group {
+        flex-direction: column;
+    }
+
+    .btn {
+        width: 100%;
+        min-height: 48px;
+    }
+
+    .threshold-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+}
+
+@media (max-width: 360px) {
+    body {
+        padding: 12px;
+    }
+
+    .tab-button {
+        padding: 10px 5px;
+        font-size: 12px;
+    }
+
+    .card {
+        padding: 16px;
+    }
 }

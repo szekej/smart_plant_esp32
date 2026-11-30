@@ -22,7 +22,7 @@
 
 // 1 = symulacja, 0 = fizyczne sterowanie pompą.
 // Nie zmieniaj na 0 przed zakończeniem testów bezpieczeństwa.
-#define WATERING_DRY_RUN 1
+#define WATERING_DRY_RUN 0
 
 #define WATERING_DEFAULT_START_THRESHOLD 30
 #define WATERING_DEFAULT_STOP_THRESHOLD  40

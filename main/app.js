@@ -1,6 +1,46 @@
-
 let pumpTimeout = null;
 let historyData = [];
+
+// ==========================================
+// 1. Nawigacja między zakładkami
+// ==========================================
+
+function initializeTabs() {
+    const buttons = document.querySelectorAll('[data-tab-target]');
+    const panels = document.querySelectorAll('.tab-panel');
+
+    buttons.forEach(button => {
+        button.addEventListener('click', () => {
+            const target = button.dataset.tabTarget;
+
+            buttons.forEach(item => {
+                const active = item === button;
+
+                item.classList.toggle('active', active);
+                item.setAttribute(
+                    'aria-selected',
+                    active ? 'true' : 'false'
+                );
+            });
+
+            panels.forEach(panel => {
+                panel.hidden = panel.id !== `tab-${target}`;
+            });
+
+            // Canvas musi zostać przerysowany, gdy panel jest już widoczny.
+            if (target === 'history') {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(drawChart);
+                });
+            }
+        });
+    });
+}
+
+
+// ==========================================
+// 2. Synchronizacja czasu ESP32
+// ==========================================
 
 async function syncTime() {
     try {
@@ -18,15 +58,21 @@ async function syncTime() {
             throw new Error('HTTP ' + response.status);
         }
 
-        console.log('Czas ESP32 zsynchronizowany:', new Date(timestamp * 1000).toLocaleString());
+        console.log(
+            'Czas ESP32 zsynchronizowany:',
+            new Date(timestamp * 1000).toLocaleString()
+        );
     } catch (error) {
-        console.error('Nie udało się zsynchronizować czasu ESP32:', error);
+        console.error(
+            'Nie udało się zsynchronizować czasu ESP32:',
+            error
+        );
     }
 }
 
 
 // ==========================================
-// 2. Pobieranie historii wilgotności
+// 3. Pobieranie historii wilgotności
 // ==========================================
 
 async function updateHistory() {
@@ -59,13 +105,15 @@ async function updateHistory() {
     }
 }
 
+
 // ==========================================
-// 2.1. Czyszczenie historii pomiarów
+// 3.1. Czyszczenie historii pomiarów
 // ==========================================
 
 async function clearHistory() {
     const confirmed = window.confirm(
-        'Czy na pewno chcesz usunąć wszystkie zapisane pomiary wilgotności?\n\nTej operacji nie można cofnąć.'
+        'Czy na pewno chcesz usunąć wszystkie zapisane pomiary wilgotności?\n\n' +
+        'Tej operacji nie można cofnąć.'
     );
 
     if (!confirmed) {
@@ -91,10 +139,8 @@ async function clearHistory() {
             throw new Error('Nieprawidłowa odpowiedź serwera');
         }
 
-        // Czyszczenie lokalnej historii w przeglądarce
         historyData = [];
 
-        // Natychmiastowe odświeżenie wykresu
         drawChart();
 
         status.textContent = 'Zapisano pomiarów: 0/60';
@@ -108,8 +154,10 @@ async function clearHistory() {
             'Nie udało się wyczyścić historii';
     }
 }
+
+
 // ==========================================
-// 3. Rysowanie wykresu Canvas
+// 4. Rysowanie wykresu Canvas
 // ==========================================
 
 function formatChartTime(timestamp) {
@@ -124,6 +172,20 @@ function formatChartTime(timestamp) {
 }
 
 function drawChart() {
+    const canvas = document.getElementById('historyChart');
+
+    if (!canvas) {
+        return;
+    }
+
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+
+    // Ukryty panel ma wymiary 0x0. Wykres narysujemy po jego otwarciu.
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+
     const startThreshold = Number(
         document.getElementById('startThreshold').value
     );
@@ -131,20 +193,12 @@ function drawChart() {
     const stopThreshold = Number(
         document.getElementById('stopThreshold').value
     );
-    const canvas = document.getElementById('historyChart');
-
-    if (!canvas) {
-        return;
-    }
 
     const ctx = canvas.getContext('2d');
-
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
     const pixelRatio = window.devicePixelRatio || 1;
 
-    canvas.width = width * pixelRatio;
-    canvas.height = height * pixelRatio;
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * pixelRatio);
 
     ctx.scale(pixelRatio, pixelRatio);
 
@@ -180,7 +234,7 @@ function drawChart() {
         ctx.fillText(value + '%', left - 8, y);
     }
 
-        // Progi automatycznego podlewania
+    // Progi automatycznego podlewania
     const thresholds = [
         {
             value: startThreshold,
@@ -241,7 +295,7 @@ function drawChart() {
         return;
     }
 
-    // Obliczanie pozycji punktów na podstawie rzeczywistego czasu
+    // Pozycje punktów na podstawie rzeczywistego czasu
     const firstTime = historyData[0].time;
     const lastTime = historyData[historyData.length - 1].time;
     const timeRange = lastTime - firstTime;
@@ -297,7 +351,6 @@ function drawChart() {
         ctx.fillStyle = isLatest ? '#14532d' : '#26834a';
         ctx.fill();
 
-        // Jasna obwódka najnowszego pomiaru
         if (isLatest) {
             ctx.beginPath();
             ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
@@ -307,7 +360,7 @@ function drawChart() {
         }
     });
 
-    // Opisy osi X – automatyczny dobór etykiet
+    // Opisy osi X
     ctx.fillStyle = '#718078';
     ctx.font = '10px Arial';
     ctx.textBaseline = 'top';
@@ -339,7 +392,7 @@ function drawChart() {
 
 
 // ==========================================
-// 4. Sterowanie pompą
+// 5. Sterowanie pompą
 // ==========================================
 
 async function startPump() {
@@ -357,10 +410,8 @@ async function startPump() {
         document.getElementById('pumpStatus').textContent =
             'Pompa uruchomiona';
 
-        // Usunięcie poprzedniego timera
         clearTimeout(pumpTimeout);
 
-        // Automatyczna aktualizacja po 3 sekundach
         pumpTimeout = setTimeout(() => {
             document.getElementById('pumpState').textContent = 'OFF';
 
@@ -373,7 +424,6 @@ async function startPump() {
             'Nie udało się uruchomić pompy';
     }
 }
-
 
 async function stopPump() {
     try {
@@ -400,14 +450,16 @@ async function stopPump() {
 
 
 // ==========================================
-// 5. Konfiguracja automatycznego podlewania
+// 6. Konfiguracja automatycznego podlewania
 // ==========================================
 
 async function loadWateringConfig() {
     const status = document.getElementById('wateringStatus');
 
     try {
-        const response = await fetch('/api/watering/config');
+        const response = await fetch('/api/watering/config', {
+            cache: 'no-store'
+        });
 
         if (!response.ok) {
             throw new Error('HTTP ' + response.status);
@@ -431,11 +483,13 @@ async function loadWateringConfig() {
 
         status.textContent = 'Konfiguracja załadowana';
 
+        // Aktualizacja wykresu, jeśli użytkownik jest na zakładce Historia.
+        drawChart();
+
     } catch (error) {
         status.textContent = 'Nie udało się pobrać konfiguracji';
     }
 }
-
 
 async function saveWateringConfig() {
     const status = document.getElementById('wateringStatus');
@@ -451,7 +505,6 @@ async function saveWateringConfig() {
         document.getElementById('stopThreshold').value
     );
 
-    // Walidacja po stronie przeglądarki.
     if (
         !Number.isInteger(startThreshold) ||
         !Number.isInteger(stopThreshold) ||
@@ -486,9 +539,23 @@ async function saveWateringConfig() {
 
         const config = await response.json();
 
-        status.textContent = config.enabled
-            ? 'Automatyka włączona – DRY RUN, pompa nie uruchomi się automatycznie'
-            : 'Automatyka wyłączona – konfiguracja zapisana';
+        document.getElementById('wateringMode').textContent =
+            config.dry_run
+                ? 'Tryb: DRY RUN – pompa nie będzie uruchamiana automatycznie'
+                : 'Tryb: NORMAL';
+
+        if (!config.enabled) {
+            status.textContent =
+                'Automatyka wyłączona – konfiguracja zapisana';
+        } else if (config.dry_run) {
+            status.textContent =
+                'Automatyka włączona – DRY RUN, pompa nie uruchomi się automatycznie';
+        } else {
+            status.textContent =
+                'Automatyka podlewania włączona – tryb normalny';
+        }
+
+        drawChart();
 
     } catch (error) {
         status.textContent = 'Nie udało się zapisać konfiguracji';
@@ -545,8 +612,9 @@ async function updateWateringStatus() {
     }
 }
 
+
 // ==========================================
-// 6. Status automatycznego podlewania
+// 7. Aktualizacja wilgotności
 // ==========================================
 
 async function updateMoisture() {
@@ -554,7 +622,10 @@ async function updateMoisture() {
         const response = await fetch('/api/moisture', {
             cache: 'no-store'
         });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
 
         const data = await response.json();
         const moisture = data.moisture;
@@ -564,6 +635,7 @@ async function updateMoisture() {
 
         const startThreshold =
             Number(document.getElementById('startThreshold').value);
+
         const stopThreshold =
             Number(document.getElementById('stopThreshold').value);
 
@@ -600,8 +672,9 @@ async function updateMoisture() {
     }
 }
 
+
 // ==========================================
-// 6.1. Konfiguracja Wi-Fi
+// 8. Konfiguracja Wi-Fi
 // ==========================================
 
 async function saveWifiConfig() {
@@ -614,7 +687,6 @@ async function saveWifiConfig() {
         hotspot_password: document.getElementById('hotspotPassword').value
     };
 
-    // Walidacja konfiguracji
     const networks = [
         {
             name: 'Router',
@@ -681,7 +753,6 @@ async function saveWifiConfig() {
             throw new Error('Nieprawidłowa odpowiedź serwera');
         }
 
-        // Czyścimy hasła z formularza po zapisaniu
         document.getElementById('routerPassword').value = '';
         document.getElementById('hotspotPassword').value = '';
 
@@ -696,25 +767,30 @@ async function saveWifiConfig() {
     }
 }
 
+
 // ==========================================
-// 7. Uruchomienie dashboardu
+// 9. Uruchomienie aplikacji
 // ==========================================
 
-// Synchronizacja zegara ESP32 z czasem przeglądarki
-syncTime();
+document.addEventListener('DOMContentLoaded', () => {
+    // Inicjalizacja nawigacji
+    initializeTabs();
 
-// Aktualizacja dashboardu
-updateMoisture();
-updateHistory();
-loadWateringConfig();
-updateWateringStatus();
+    // Pierwsze pobranie danych
+    syncTime();
+    updateMoisture();
+    updateHistory();
+    loadWateringConfig();
+    updateWateringStatus();
 
-setInterval(updateMoisture, 2000);
-setInterval(updateHistory, 10000);
-setInterval(updateWateringStatus, 2000);
+    // Odświeżanie działa niezależnie od aktywnej zakładki.
+    setInterval(updateMoisture, 2000);
+    setInterval(updateHistory, 10000);
+    setInterval(updateWateringStatus, 2000);
 
-// Ponowna synchronizacja co godzinę
-setInterval(syncTime, 3600000);
+    // Ponowna synchronizacja czasu co godzinę.
+    setInterval(syncTime, 3600000);
 
-// Przerysowanie wykresu po zmianie rozmiaru okna
-window.addEventListener('resize', drawChart);
+    // Przerysowanie wykresu po zmianie rozmiaru okna.
+    window.addEventListener('resize', drawChart);
+});
