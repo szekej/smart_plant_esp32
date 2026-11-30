@@ -1,3 +1,6 @@
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/portmacro.h"
 #include "telegram.h"
 #include "pump.h"
 
@@ -6,6 +9,9 @@
 #include "esp_log.h"
 
 #define PUMP_GPIO GPIO_NUM_25
+
+static SemaphoreHandle_t pump_mutex = NULL;
+static portMUX_TYPE pump_alert_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static const char *TAG = "PUMP";
 
@@ -29,17 +35,36 @@ static void pump_notify(const char *message)
 
 static void pump_report_error(const char *message)
 {
+    bool should_notify = false;
+
+    portENTER_CRITICAL(&pump_alert_mux);
+
     if (!pump_error_alert_active) {
         pump_error_alert_active = true;
+        should_notify = true;
+    }
+
+    portEXIT_CRITICAL(&pump_alert_mux);
+
+    if (should_notify) {
         pump_notify(message);
     }
 }
 
 static void pump_report_recovered(void)
 {
+    bool should_notify = false;
+
+    portENTER_CRITICAL(&pump_alert_mux);
+
     if (pump_error_alert_active) {
         pump_error_alert_active = false;
+        should_notify = true;
+    }
 
+    portEXIT_CRITICAL(&pump_alert_mux);
+
+    if (should_notify) {
         pump_notify(
             "Smart Plant: Pump control has recovered and is working again."
         );
@@ -109,9 +134,43 @@ esp_err_t pump_init(void)
         return err;
     }
 
+    pump_mutex = xSemaphoreCreateMutex();
+
+    if (pump_mutex == NULL) {
+        ESP_LOGE(TAG, "Failed to create pump mutex");
+        esp_timer_delete(pump_timer);
+        return ESP_ERR_NO_MEM;
+    }
+
     pump_initialized = true;
 
     ESP_LOGI(TAG, "Pump initialized. GPIO25");
+
+    return ESP_OK;
+}
+
+static esp_err_t pump_stop_timer_safely(void)
+{
+    esp_err_t err = esp_timer_stop_blocking(
+        pump_timer,
+        portMAX_DELAY
+    );
+
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(
+            TAG,
+            "Failed to stop pump timer safely: %s",
+            esp_err_to_name(err)
+        );
+
+        return err;
+    }
+
+    // ESP_ERR_INVALID_STATE oznacza, że timer nie był uzbrojony.
+    // Sprawdzamy jeszcze, czy callback nie jest w trakcie wykonywania.
+    while (esp_timer_is_active(pump_timer)) {
+        vTaskDelay(1);
+    }
 
     return ESP_OK;
 }
@@ -122,41 +181,57 @@ esp_err_t pump_start(uint32_t duration_ms)
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (duration_ms == 0 ||
-        duration_ms > PUMP_MAX_RUNTIME_MS) {
-        ESP_LOGW(TAG, "Invalid pump duration: %lu ms",
-                 (unsigned long)duration_ms);
+    if (duration_ms == 0 || duration_ms > PUMP_MAX_RUNTIME_MS) {
+        ESP_LOGW(
+            TAG,
+            "Invalid pump duration: %lu ms",
+            (unsigned long)duration_ms
+        );
 
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Zatrzymujemy poprzedni timer, jeśli był aktywny.
-    esp_timer_stop(pump_timer);
+    if (xSemaphoreTake(pump_mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
 
-    // Uruchamiamy pompę.
-    esp_err_t err = gpio_set_level(PUMP_GPIO, 1);
+    // Najpierw upewniamy się, że poprzedni callback już się zakończył.
+    esp_err_t err = pump_stop_timer_safely();
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to start pump: %s",
-                 esp_err_to_name(err));
+        gpio_set_level(PUMP_GPIO, 0);
+        xSemaphoreGive(pump_mutex);
+        return err;
+    }
+
+    // Włączamy pompę.
+    err = gpio_set_level(PUMP_GPIO, 1);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start pump: %s", esp_err_to_name(err));
 
         pump_report_error(
             "Smart Plant: Pump error! Failed to activate the pump."
         );
 
+        xSemaphoreGive(pump_mutex);
         return err;
     }
 
-    // Timer przyjmuje czas w mikrosekundach.
+    // Uruchamiamy automatyczne wyłączenie.
     err = esp_timer_start_once(
         pump_timer,
         (uint64_t)duration_ms * 1000
     );
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to start pump timer: %s",
-                 esp_err_to_name(err));
+        ESP_LOGE(
+            TAG,
+            "Failed to start pump timer: %s",
+            esp_err_to_name(err)
+        );
 
+        // Timer nie działa, więc próbujemy natychmiast wyłączyć pompę.
         esp_err_t stop_err = gpio_set_level(PUMP_GPIO, 0);
 
         if (stop_err != ESP_OK) {
@@ -170,17 +245,22 @@ esp_err_t pump_start(uint32_t duration_ms)
                 "Smart Plant: CRITICAL pump error! Timer failed and pump could not be switched off."
             );
         } else {
-            pump_report_error(
-                "Smart Plant: Pump error! Failed to start the automatic shut-off timer. Pump was switched off."
+            pump_notify(
+                "Smart Plant: Pump timer error! Automatic shut-off timer failed, but the pump was switched off."
             );
         }
 
+        xSemaphoreGive(pump_mutex);
         return err;
     }
 
-    ESP_LOGI(TAG, "Pump started for %lu ms",
-             (unsigned long)duration_ms);
+    ESP_LOGI(
+        TAG,
+        "Pump started for %lu ms",
+        (unsigned long)duration_ms
+    );
 
+    xSemaphoreGive(pump_mutex);
     return ESP_OK;
 }
 
@@ -190,19 +270,37 @@ esp_err_t pump_stop(void)
         return ESP_ERR_INVALID_STATE;
     }
 
-    // Timer może być już nieaktywny, np. po automatycznym wyłączeniu.
-    esp_timer_stop(pump_timer);
+    if (xSemaphoreTake(pump_mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    // Zatrzymujemy timer i czekamy na zakończenie callbacku.
+    esp_err_t timer_err = pump_stop_timer_safely();
+
+    if (timer_err != ESP_OK) {
+        ESP_LOGE(
+            TAG,
+            "Could not safely stop pump timer: %s",
+            esp_err_to_name(timer_err)
+        );
+
+        // Mimo błędu timera próbujemy wyłączyć pompę.
+    }
 
     esp_err_t err = gpio_set_level(PUMP_GPIO, 0);
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to stop pump: %s",
-                 esp_err_to_name(err));
+        ESP_LOGE(
+            TAG,
+            "Failed to stop pump: %s",
+            esp_err_to_name(err)
+        );
 
         pump_report_error(
             "Smart Plant: Pump error! Failed to switch off the pump."
         );
 
+        xSemaphoreGive(pump_mutex);
         return err;
     }
 
@@ -210,5 +308,7 @@ esp_err_t pump_stop(void)
 
     pump_report_recovered();
 
-    return ESP_OK;
+    xSemaphoreGive(pump_mutex);
+
+    return timer_err == ESP_OK ? ESP_OK : timer_err;
 }
