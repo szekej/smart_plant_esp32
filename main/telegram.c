@@ -23,8 +23,8 @@ static const char *TAG = "TELEGRAM";
 #define TELEGRAM_MESSAGE_SIZE 256
 #define TELEGRAM_TASK_STACK_SIZE 8192
 #define TELEGRAM_TASK_PRIORITY 5
-#define TELEGRAM_RETRY_COUNT 10
-#define TELEGRAM_RETRY_DELAY_MS 5000
+#define TELEGRAM_RETRY_INITIAL_DELAY_MS 5000
+#define TELEGRAM_RETRY_MAX_DELAY_MS 60000
 
 typedef struct {
     char data[TELEGRAM_RESPONSE_SIZE];
@@ -161,7 +161,7 @@ static esp_err_t telegram_send_message(const char *message)
         int status_code =
             esp_http_client_get_status_code(client);
 
-        if (status_code == 200) {
+        if (status_code >= 200 && status_code < 300) {
             cJSON *result = cJSON_Parse(response.data);
 
             cJSON *ok = result != NULL
@@ -172,15 +172,25 @@ static esp_err_t telegram_send_message(const char *message)
                 ESP_LOGI(TAG, "Telegram message sent successfully");
             } else {
                 ESP_LOGE(TAG, "Telegram API rejected the message");
-                err = ESP_FAIL;
+                err = ESP_ERR_INVALID_RESPONSE;
             }
 
             if (result != NULL) {
                 cJSON_Delete(result);
+            } else {
+                err = ESP_ERR_INVALID_RESPONSE;
             }
         } else {
             ESP_LOGE(TAG, "Telegram HTTP error: %d", status_code);
-            err = ESP_FAIL;
+
+            // Błędy 4xx zwykle oznaczają problem z żądaniem,
+            // tokenem, chat_id lub treścią wiadomości.
+            if (status_code >= 400 && status_code < 500) {
+                err = ESP_ERR_INVALID_RESPONSE;
+            } else {
+                // Błędy 5xx mogą być przejściowe.
+                err = ESP_FAIL;
+            }
         }
     } else {
         ESP_LOGE(
@@ -198,6 +208,7 @@ static esp_err_t telegram_send_message(const char *message)
 
 
 // Jedno zadanie obsługujące wszystkie powiadomienia
+
 static void telegram_worker_task(void *pvParameters)
 {
     telegram_notification_t notification;
@@ -213,15 +224,21 @@ static void telegram_worker_task(void *pvParameters)
         ESP_LOGI(TAG, "Processing notification: %s",
                  notification.message);
 
+        uint32_t retry_delay = TELEGRAM_RETRY_INITIAL_DELAY_MS;
+        uint32_t attempt = 0;
         bool sent = false;
+        bool permanent_error = false;
 
-        for (int attempt = 1;
-             attempt <= TELEGRAM_RETRY_COUNT;
-             attempt++) {
+        while (!sent && !permanent_error) {
+            attempt++;
 
             wifi_ap_record_t ap_info;
 
-            if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
+            if (esp_wifi_sta_get_ap_info(&ap_info) != ESP_OK) {
+                ESP_LOGW(TAG,
+                         "Attempt %lu: Wi-Fi unavailable",
+                         (unsigned long)attempt);
+            } else {
                 esp_err_t err =
                     telegram_send_message(notification.message);
 
@@ -230,27 +247,38 @@ static void telegram_worker_task(void *pvParameters)
                     break;
                 }
 
-                ESP_LOGW(
-                    TAG,
-                    "Telegram send attempt %d failed: %s",
-                    attempt,
-                    esp_err_to_name(err)
-                );
-            } else {
-                ESP_LOGW(TAG, "Waiting for Wi-Fi connection");
+                if (err == ESP_ERR_INVALID_RESPONSE) {
+                    ESP_LOGE(TAG,
+                             "Permanent Telegram error. "
+                             "Notification discarded: %s",
+                             notification.message);
+
+                    permanent_error = true;
+                    break;
+                }
+
+                ESP_LOGW(TAG,
+                         "Attempt %lu failed: %s. "
+                         "Retry in %lu seconds",
+                         (unsigned long)attempt,
+                         esp_err_to_name(err),
+                         (unsigned long)(retry_delay / 1000));
             }
 
-            if (attempt < TELEGRAM_RETRY_COUNT) {
-                vTaskDelay(pdMS_TO_TICKS(TELEGRAM_RETRY_DELAY_MS));
+            vTaskDelay(pdMS_TO_TICKS(retry_delay));
+
+            if (retry_delay < TELEGRAM_RETRY_MAX_DELAY_MS) {
+                retry_delay *= 2;
+
+                if (retry_delay > TELEGRAM_RETRY_MAX_DELAY_MS) {
+                    retry_delay = TELEGRAM_RETRY_MAX_DELAY_MS;
+                }
             }
         }
 
-        if (!sent) {
-            ESP_LOGE(
-                TAG,
-                "Notification permanently failed: %s",
-                notification.message
-            );
+        if (sent) {
+            ESP_LOGI(TAG, "Notification delivered after %lu attempt(s)",
+                     (unsigned long)attempt);
         }
     }
 }

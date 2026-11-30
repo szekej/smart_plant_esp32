@@ -362,11 +362,17 @@ static void wifi_reconnect_task(void *pvParameters)
             connection_interrupted = true;
 
             if (!use_hotspot && hotspot_configured) {
+                ESP_LOGW(TAG, "Router unavailable. Switching to hotspot");
                 use_hotspot = true;
+            } else if (use_hotspot && router_configured) {
+                ESP_LOGW(TAG, "Hotspot unavailable. Returning to router");
+                use_hotspot = false;
             } else {
-                vTaskDelay(pdMS_TO_TICKS(retry_interval));
+                ESP_LOGW(TAG, "Retrying %s connection in 30 seconds",
+                        use_hotspot ? "hotspot" : "router");
             }
 
+            vTaskDelay(pdMS_TO_TICKS(retry_interval));
             continue;
         }
 
@@ -380,21 +386,17 @@ static void wifi_reconnect_task(void *pvParameters)
             continue;
         }
         if (!use_hotspot && hotspot_configured) {
-
             ESP_LOGW(TAG, "Router unavailable. Switching to hotspot");
-
             use_hotspot = true;
-
+        } else if (use_hotspot && router_configured) {
+            ESP_LOGW(TAG, "Hotspot unavailable. Switching to router");
+            use_hotspot = false;
         } else {
-
-            ESP_LOGW(
-                TAG,
-                "Retrying %s connection in 30 seconds",
-                use_hotspot ? "hotspot" : "router"
-            );
-
-            vTaskDelay(pdMS_TO_TICKS(retry_interval));
+            ESP_LOGW(TAG, "Retrying %s connection in 30 seconds",
+                    use_hotspot ? "hotspot" : "router");
         }
+
+        vTaskDelay(pdMS_TO_TICKS(retry_interval));
     }
 }
 
